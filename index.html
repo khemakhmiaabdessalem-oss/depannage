@@ -1,0 +1,78 @@
+export type ServiceCategory =
+  | 'TOWING_LIGHT'
+  | 'TOWING_HEAVY'
+  | 'TOWING_FLATBED'
+  | 'MOBILE_MECHANIC'
+  | 'AUTO_ELECTRICIAN'
+  | 'LOCKOUT'
+  | 'FUEL_DELIVERY'
+  | 'TIRE_CHANGE'
+  | 'BATTERY_JUMP';
+
+export type VehicleType = 'CAR' | 'LIGHT_TRUCK' | 'HEAVY_TRUCK' | 'BUS' | 'LUXURY_CAR';
+
+export interface PricingInput {
+  service: ServiceCategory;
+  vehicleType: VehicleType;
+  roadDistanceKm: number;
+  etaMinutes: number;
+  isNightOrWeekend: boolean;
+  isHarshTerrainOrRemote: boolean;
+  promoDiscountDzd?: number;
+}
+
+const SERVICE_CONFIG: Record<
+  ServiceCategory,
+  { baseFare: number; perKm: number; perMin: number; minFare: number }
+> = {
+  TOWING_LIGHT: { baseFare: 2500, perKm: 90, perMin: 0, minFare: 3000 },
+  TOWING_FLATBED: { baseFare: 3500, perKm: 110, perMin: 0, minFare: 4000 },
+  TOWING_HEAVY: { baseFare: 8000, perKm: 250, perMin: 0, minFare: 10000 },
+  MOBILE_MECHANIC: { baseFare: 2000, perKm: 60, perMin: 20, minFare: 2500 },
+  AUTO_ELECTRICIAN: { baseFare: 2000, perKm: 60, perMin: 20, minFare: 2500 },
+  LOCKOUT: { baseFare: 2500, perKm: 50, perMin: 0, minFare: 2500 },
+  FUEL_DELIVERY: { baseFare: 1500, perKm: 50, perMin: 0, minFare: 2000 },
+  TIRE_CHANGE: { baseFare: 1500, perKm: 50, perMin: 0, minFare: 2000 },
+  BATTERY_JUMP: { baseFare: 1500, perKm: 50, perMin: 0, minFare: 2000 },
+};
+
+const VEHICLE_MULTIPLIER: Record<VehicleType, number> = {
+  CAR: 1.0,
+  LUXURY_CAR: 1.25,
+  LIGHT_TRUCK: 1.4,
+  HEAVY_TRUCK: 2.5,
+  BUS: 2.8,
+};
+
+export function calculateEstimatedPriceDzd(input: PricingInput): {
+  estimatedPriceDzd: number;
+  commissionRate: number;
+  estimatedCommissionDzd: number;
+} {
+  const cfg = SERVICE_CONFIG[input.service];
+  const vMult = VEHICLE_MULTIPLIER[input.vehicleType];
+  const tMult = input.isNightOrWeekend ? 1.2 : 1.0;
+  const zMult = input.isHarshTerrainOrRemote ? 1.15 : 1.0;
+
+  const rawFare =
+    cfg.baseFare +
+    Math.max(0, input.roadDistanceKm) * cfg.perKm +
+    Math.max(0, input.etaMinutes) * cfg.perMin;
+
+  const adjusted = rawFare * vMult * tMult * zMult;
+  const withMinimum = Math.max(cfg.minFare, adjusted);
+  const discounted = Math.max(1000, withMinimum - (input.promoDiscountDzd ?? 0));
+
+  // تقريب لأقرب 100 دج لسهولة التعامل النقدي (Espèces)
+  const estimatedPriceDzd = Math.round(discounted / 100) * 100;
+
+  // عمولة المنصة ضمن النطاق المحدد (10% - 20%)
+  const commissionRate = input.service.startsWith('TOWING_HEAVY') ? 0.12 : 0.15;
+  const estimatedCommissionDzd = Math.round(estimatedPriceDzd * commissionRate);
+
+  return {
+    estimatedPriceDzd,
+    commissionRate,
+    estimatedCommissionDzd,
+  };
+}
